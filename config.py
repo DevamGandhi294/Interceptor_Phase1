@@ -3,6 +3,12 @@ config.py  —  Shared constants for the Aim Tracker system
 All magic numbers live here. No logic, no imports.
 """
 
+import platform as _platform
+
+_IS_WIN = _platform.system() == "Windows"
+_IS_LIN = _platform.system() == "Linux"
+
+
 # ── Camera ────────────────────────────────────────────────────────────────────
 WIDTH        = 640
 HEIGHT       = 480
@@ -156,3 +162,8 @@ YOLO_RECHECK_EVERY = 15
 DRIFT_IOU_MIN = 0.30
 
 FAST_RESEED_PX = 60
+
+# ── NPU / RADXA ───────────────────────────────────────────────────────────────
+USE_NPU         = _IS_LIN
+YOLO_QNN_MODEL  = "models/best1_qnn.onnx"
+QNN_BACKEND_LIB = "libQnnHtp.so"
