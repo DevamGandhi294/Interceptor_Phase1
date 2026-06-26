@@ -1,11 +1,11 @@
 """
-detection.py  —  YOLO26 drone detector (NPU/CPU), (1,300,6) NMS-baked output
-============================================================================
-YOLO26 exports with NMS embedded. Output = (1, 300, 6):
-  each row = [x1, y1, x2, y2, score, class]  in letterboxed 640-space.
-NMS already done -> just filter by score + un-letterbox. Simpler & fast.
+detection.py  —  YOLOv8n drone detector (NPU/CPU), (1,5,8400) output
+====================================================================
+Model: phase1 (YOLOv8n, 1 class 'drone', 640x640)
+Output: (1, 5, 8400) = [cx, cy, w, h, score]  raw YOLOv8.
+Letterbox + vectorized parse + NMS. Matches test_detect.py exactly.
 
-run(frame) -> [(x1,y1,x2,y2,score,cls_id), ...] in original frame coords.
+run(frame) -> [(x1,y1,x2,y2,score,cls_id), ...] in original frame coords
 """
 
 import os
@@ -19,8 +19,10 @@ from config import USE_NPU, YOLO_QNN_MODEL, QNN_BACKEND_LIB
 CONFIDENCE = 0.25
 INPUT_SIZE = 640
 MODEL_ONNX = "phase1.onnx"
-CLASSES    = ["UAV_DRONE"]          # model has 1 class
-CLASS_IDS  = set(range(len(CLASSES)))
+NMS_IOU    = 0.45
+
+CLASSES   = ["drone"]
+CLASS_IDS = set(range(len(CLASSES)))
 
 
 class Detector:
@@ -90,39 +92,46 @@ class Detector:
             return np.expand_dims(t, 0)
         return np.expand_dims(np.transpose(t, (2, 0, 1)), 0)
 
-    # ── inference + parse (1,300,6) + un-letterbox ──────────────────────────────
+    # ── inference + vectorized parse (1,5,8400) + un-letterbox ──────────────────
     def run(self, frame):
         fh, fw = frame.shape[:2]
         canvas, s, px, py = self._letterbox(frame)
         tensor = self._to_tensor(canvas)
 
         out = self.session.run(None, {self.input_name: tensor})[0]
-        out = np.squeeze(out)                 # (300, 6)
-        if out.ndim != 2 or out.shape[1] != 6:
-            # safety: if shape unexpected, bail
-            return []
+        out = np.squeeze(out)
+        if out.ndim == 2 and out.shape[0] == 5:
+            out = out.T                       # (5,8400) -> (8400,5)
 
-        scores = out[:, 4]
+        scores = out[:, 4].astype(np.float32)
         keep = scores >= self.conf
         if not np.any(keep):
             return []
 
         rows = out[keep]
+        sc = rows[:, 4]
+        cx, cy = rows[:, 0], rows[:, 1]
+        w,  h  = rows[:, 2], rows[:, 3]
+
+        x1 = cx - w / 2; y1 = cy - h / 2
+        x2 = cx + w / 2; y2 = cy + h / 2
+
+        # un-letterbox -> original frame coords
+        x1 = (x1 - px) / s; x2 = (x2 - px) / s
+        y1 = (y1 - py) / s; y2 = (y2 - py) / s
+
+        x1 = np.clip(x1, 0, fw); x2 = np.clip(x2, 0, fw)
+        y1 = np.clip(y1, 0, fh); y2 = np.clip(y2, 0, fh)
+
+        boxes_xywh = np.stack([x1, y1, x2 - x1, y2 - y1], axis=1).tolist()
+        idxs = cv2.dnn.NMSBoxes(boxes_xywh, sc.tolist(), self.conf, NMS_IOU)
+        if len(idxs) == 0:
+            return []
+
         dets = []
-        for r in rows:
-            x1, y1, x2, y2, sc, cls = r
-            cls = int(cls)
-            if cls not in CLASS_IDS:
+        for i in np.array(idxs).flatten():
+            if (x2[i] - x1[i]) < 2 or (y2[i] - y1[i]) < 2:
                 continue
-            # un-letterbox: remove pad, divide by scale
-            ox1 = (x1 - px) / s
-            oy1 = (y1 - py) / s
-            ox2 = (x2 - px) / s
-            oy2 = (y2 - py) / s
-            ox1 = max(0, min(fw, ox1)); ox2 = max(0, min(fw, ox2))
-            oy1 = max(0, min(fh, oy1)); oy2 = max(0, min(fh, oy2))
-            if ox2 - ox1 < 2 or oy2 - oy1 < 2:
-                continue
-            dets.append((int(ox1), int(oy1), int(ox2), int(oy2),
-                         float(sc), cls))
+            dets.append((int(x1[i]), int(y1[i]), int(x2[i]), int(y2[i]),
+                         float(sc[i]), 0))
         return dets

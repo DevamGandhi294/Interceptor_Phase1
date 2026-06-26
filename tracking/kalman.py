@@ -2,20 +2,10 @@
 tracking/kalman.py  —  8-state Kalman tracker + matching helpers
 ================================================================
 8-state filter: [cx, cy, w, h, vcx, vcy, vw, vh]
-Measurement:    [cx, cy, w, h]   (full bounding box)
+Box SIZE (w,h) smoothed hard so the box doesn't wobble; position
+stays responsive.
 
-Tracks box SIZE too (not just position), which helps Z/area control later.
-
-Public API (used by main.py):
-    t = KalmanTracker()
-    t.init(box)                       # box = (x1,y1,x2,y2,...) — lock on
-    pred = t.predict()                # (x1,y1,x2,y2) or None
-    t.update(box)                     # feed a matched detection
-    t.mark_lost(); t.is_lost
-    t.enter_reacquire(); t.reacquire_expired; t.reacquire_remaining
-    t.try_reacquire(detections)       # find best size/IoU match after loss
-
-Matching helpers (used by main.py): iou, center_dist, best_match, box_center
+Helpers: iou, center_dist, best_match, box_center
 """
 
 import time
@@ -26,7 +16,6 @@ import numpy as np
 from config import REACQUIRE_SECONDS
 
 
-# ── Geometry / matching helpers ───────────────────────────────────────────────
 def box_center(box):
     return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
 
@@ -48,7 +37,6 @@ def iou(b1, b2):
 
 
 def best_match(detections, predicted_box, max_dist=120):
-    """Pick detection closest to predicted box (IoU + distance score)."""
     if predicted_box is None:
         return None
     best, best_score = None, -1
@@ -63,9 +51,8 @@ def best_match(detections, predicted_box, max_dist=120):
     return best
 
 
-# ── 8-state Kalman tracker ────────────────────────────────────────────────────
 class KalmanTracker:
-    MAX_LOST     = 20 # 45
+    MAX_LOST     = 20
     REMATCH_DIST = 120
 
     def __init__(self):
@@ -83,8 +70,13 @@ class KalmanTracker:
         self.kf.measurementMatrix = np.eye(4, 8, dtype=np.float32)
         self.kf.processNoiseCov   = np.eye(8, dtype=np.float32) * 1e-2
         self.kf.processNoiseCov[4:, 4:] *= 10
+
+        # position trusted, SIZE smoothed hard (stable box, no wobble)
         self.kf.measurementNoiseCov = np.eye(4, dtype=np.float32) * 5.0
-        self.kf.errorCovPost        = np.eye(8, dtype=np.float32) * 10.0
+        self.kf.measurementNoiseCov[2, 2] = 50.0   # width
+        self.kf.measurementNoiseCov[3, 3] = 50.0   # height
+
+        self.kf.errorCovPost = np.eye(8, dtype=np.float32) * 10.0
 
         self.initialized        = False
         self.lost_frames        = 0
@@ -93,7 +85,6 @@ class KalmanTracker:
         self.last_known_box     = None
         self.last_known_size    = None
 
-    # -- lifecycle --
     def init(self, box):
         cx, cy, w, h = self._to_cwh(box)
         state = np.array([cx, cy, w, h, 0, 0, 0, 0],
@@ -135,7 +126,6 @@ class KalmanTracker:
         self.reacquiring        = False
         self.reacquire_deadline = None
 
-    # -- re-acquisition --
     def enter_reacquire(self):
         self.reacquiring        = True
         self.reacquire_deadline = time.time() + REACQUIRE_SECONDS
@@ -153,7 +143,6 @@ class KalmanTracker:
         return max(0.0, self.reacquire_deadline - time.time())
 
     def try_reacquire(self, detections):
-        """Best detection by size similarity + IoU to last-known box."""
         if not self.last_known_size or not detections:
             return None
         lw, lh = self.last_known_size
@@ -166,12 +155,11 @@ class KalmanTracker:
             size_score = (w_ratio + h_ratio) / 2
             iou_score  = iou(det, self.last_known_box) if self.last_known_box else 0
             score      = size_score * 0.6 + iou_score * 0.3 + conf * 0.1
-            if score > best_score and size_score > 0.5:
+            if score > best_score and size_score > 0.4:
                 best_score = score
                 best = det
         return best
 
-    # -- conversions --
     def _to_cwh(self, box):
         b = np.array(box).flatten()
         return ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2,
