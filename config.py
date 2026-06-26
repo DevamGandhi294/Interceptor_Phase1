@@ -82,9 +82,9 @@ SCAN_CONF    = 0.35    # confidence to FIND a new drone
 LOCKED_CONF  = 0.15    # confidence to KEEP a locked drone
 
 # ── Verification (scan → verify → lock) ──────────────────────────────────────
-CONFIRM_FRAMES   = 8     # frames candidate must persist before auto-lock
-CONFIRM_MAX_JUMP = 40    # max px candidate can move between verify frames
-REACQUIRE_SECONDS = 1.0  # coast window before rescan
+CONFIRM_FRAMES    = 8     # frames candidate must persist before auto-lock
+CONFIRM_MAX_JUMP  = 40    # max px candidate can move between verify frames
+REACQUIRE_SECONDS = 1.0   # coast window before rescan
 
 # ── EMA box smoothing (EMA mode) ──────────────────────────────────────────────
 EMA_POS_ALPHA  = 0.35
@@ -136,8 +136,8 @@ TEMPLATE_SIMILARITY_THR = 0.55  # cosine similarity base threshold
 TEMPLATE_SAVE_N         = 15    # try_save() every N frames while NANO LIVE
 REID_CHECK_EVERY        = 20    # verify() every N frames while NANO LIVE
 
-# ── Fix 1: template quality filter ───────────────────────────────────────────
-MIN_BBOX_SIZE    = 16     # min bbox side in px to allow template save
+# ── Fix 1: template quality filter ────────────────────────────────────────────
+MIN_BBOX_SIZE     = 16    # min bbox side in px to allow template save
 BBOX_STABLE_RATIO = 0.25  # max bbox area change ratio between frames
 
 # ── Fix 2: periodic re-seed ───────────────────────────────────────────────────
@@ -153,6 +153,24 @@ VEL_HIGH_THRESHOLD = 40   # px/frame considered fast move
 
 # ── Fix 5: scale drift detection ─────────────────────────────────────────────
 SCALE_DRIFT_RATIO = 1.8   # bbox area change ratio to trigger re-seed
+
+# ── Motion blur / high movement — YOLO suppression ───────────────────────────
+# All three signals are ORed together. If ANY fires → YOLO skipped that frame.
+#
+# Signal 1: frame difference (whole frame pixel change)
+#   calm scene = 2-5, normal pan = 8-12, fast move/shake = 15+
+MOTION_DIFF_THRESHOLD  = 12.0   # mean pixel diff to call it "high motion"
+#
+# Signal 2: bbox crop blur (Laplacian variance on the tracked region)
+#   sharp = 200+, slightly blurry = 80-200, motion blur = <80
+BLUR_SHARP_THRESHOLD   = 80.0   # below this = blurry → suppress YOLO
+#
+# Signal 3: NanoTrack velocity (already computed, free)
+#   reuses VEL_HIGH_THRESHOLD = 40 px/frame (defined above)
+#
+# Cooldown: after high-motion detected, suppress YOLO for this many extra frames
+# prevents YOLO from firing the very next frame when motion just stopped
+MOTION_SUPPRESS_FRAMES = 5      # extra frames to keep YOLO off after motion ends
 
 # ── Tracker mode ──────────────────────────────────────────────────────────────
 # "nano" = NanoTrack + Re-ID + 5 fixes  (active)

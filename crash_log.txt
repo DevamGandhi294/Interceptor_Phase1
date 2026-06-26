@@ -1,6 +1,15 @@
 Traceback (most recent call last):
-  File "D:\Anantkaal\drone\PHASE1\main.py", line 653, in <module>
+  File "D:\Anantkaal\drone\PHASE1\main.py", line 642, in <module>
     main()
-  File "D:\Anantkaal\drone\PHASE1\main.py", line 600, in main
-    if USE_NANO and bank.count > 0:
-AttributeError: 'TemplateBank' object has no attribute 'count'
+  File "D:\Anantkaal\drone\PHASE1\main.py", line 314, in main
+    high_motion, diff, blur, speed = _is_high_motion(
+  File "D:\Anantkaal\drone\PHASE1\main.py", line 184, in _is_high_motion
+    blur  = _blur_score(frame=curr_gray, box_xyxy=box) if box is not None else 9999.0
+  File "D:\Anantkaal\drone\PHASE1\main.py", line 171, in _blur_score
+    crop = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+cv2.error: OpenCV(4.11.0) d:\a\opencv-python\opencv-python\opencv\modules\imgproc\src\color.simd_helpers.hpp:92: error: (-15:Bad number of channels) in function '__cdecl cv::impl::`anonymous-namespace'::CvtHelper<struct cv::impl::`anonymous namespace'::Set<3,4,-1>,struct cv::impl::A0x6a3ea619::Set<1,-1,-1>,struct cv::impl::A0x6a3ea619::Set<0,2,5>,4>::CvtHelper(const class cv::_InputArray &,const class cv::_OutputArray &,int)'
+> Invalid number of channels in input image:
+>     'VScn::contains(scn)'
+> where
+>     'scn' is 1
+
