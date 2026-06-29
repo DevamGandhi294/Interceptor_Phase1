@@ -18,7 +18,6 @@ from config import WIDTH, HEIGHT, TARGET_FPS, CAMERA_INDEX
 
 
 def _browse_video_file():
-    """Open a tkinter file dialog and return the selected path (or None)."""
     try:
         import tkinter as tk
         from tkinter import filedialog
@@ -40,17 +39,6 @@ def _browse_video_file():
 
 
 def open_source(source=None, log_fn=None):
-    """
-    Open a capture source.
-
-    source:
-      None      → default camera (CAMERA_INDEX from config)
-      int       → specific camera index
-      str       → video file path
-      "browse"  → open file dialog
-
-    Returns (cv2.VideoCapture, label_str, is_file_bool)
-    """
     log = log_fn if log_fn is not None else print
     IS_WIN = platform.system() == "Windows"
     IS_LIN = platform.system() == "Linux"
@@ -128,6 +116,7 @@ class CameraThread:
         self.eof      = False
         self.lock     = threading.Lock()
         self.running  = True
+        self._seek_to = None          # ← NEW: pending seek position
         self._thread  = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
@@ -136,6 +125,24 @@ class CameraThread:
         delay = 1.0 / max(fps, 1.0) if self.is_file else 0.0
 
         while self.running:
+            with self.lock:
+                seek_pos = self._seek_to
+                if seek_pos is not None:
+                    self._seek_to = None
+
+            if seek_pos is not None:
+                try:
+                    self.cap.set(cv2.CAP_PROP_POS_FRAMES, int(seek_pos))
+                except Exception:
+                    pass
+                with self.lock:
+                    self.frame = None
+                    self.eof = False
+                try:
+                    self.cap.grab()
+                except Exception:
+                    pass
+
             ret, frame = self.cap.read()
             if not ret or frame is None:
                 if self.is_file:
@@ -156,7 +163,6 @@ class CameraThread:
                 time.sleep(delay)
 
     def read(self):
-        """Returns (ok: bool, frame: ndarray | None)."""
         with self.lock:
             return (self.frame is not None), (self.frame.copy() if self.frame is not None else None)
 
@@ -164,12 +170,21 @@ class CameraThread:
         with self.lock:
             return self.eof
 
-    def reset_video(self):
-        """Seek to beginning (video files only)."""
-        self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+    def seek(self, frame_number: int):
+        """Seek to frame_number (video files only). Thread-safe."""
+        if not self.is_file:
+            return
         with self.lock:
-            self.eof   = False
+            self._seek_to = int(frame_number)
             self.frame = None
+            self.eof = False
+
+    def current_pos(self) -> int:
+        """Return current frame position."""
+        return int(self.cap.get(cv2.CAP_PROP_POS_FRAMES))
+
+    def reset_video(self):
+        self.seek(0)
 
     def release(self):
         self.running = False

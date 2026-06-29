@@ -188,14 +188,14 @@ BW_DARK_THRESHOLD    = 80    # global dark threshold (sky=bright, drone=dark)
                               # if too many false blobs lower to 60
 
 BW_BLOB_MIN_AREA     = 4     # minimum blob area in pixels (noise filter)
-BW_BLOB_MAX_AREA     = 3000  # maximum blob area in pixels (cloud filter)
+BW_BLOB_MAX_AREA      = 800  # maximum blob area in pixels (cloud filter)
                               # drone at distance ~20-200px², cloud = thousands
 
-BW_ISOLATION_MIN_DIST = 80   # min distance to nearest blob to be "isolated"
+BW_ISOLATION_MIN_DIST = 120   # drone is more isolated than cloud edges   # min distance to nearest blob to be "isolated"
                               # drone = alone in sky, clouds = grouped together
                               # raise if birds being mistaken for drone
 
-BW_ASPECT_MAX        = 4.0   # max width/height ratio — filters birds/streaks
+BW_ASPECT_MAX        = 3.0   # tighter aspect ratio filter   # max width/height ratio — filters birds/streaks
                               # drone ≈ square (1.0-1.5), bird = elongated (3+)
 
 BW_MATCH_IOU         = 0.05  # min IoU between blob and tracked bbox

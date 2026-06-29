@@ -8,6 +8,8 @@ Controls:
   V        → browse and load video file
   SPACE    → pause / resume
   S        → step one frame (when paused)
+  A        → skip back 10 seconds
+  D        → skip forward 10 seconds
   R        → restart video from beginning
   Q        → quit
 """
@@ -222,6 +224,18 @@ def main():
 
         if key == ord('q'):
             break
+
+        elif key == ord('a') or key == ord('d'):
+            if cap is not None and total_f > 0:
+                skip_f = int(cap.get(cv2.CAP_PROP_FPS) * 10)
+                if key == ord('d'):
+                    new_f = min(total_f - 1, max(0, frame_n + skip_f))
+                    print(f"[SKIP] +10s → frame {new_f}")
+                else:
+                    new_f = max(0, frame_n - skip_f)
+                    print(f"[SKIP] -10s → frame {new_f}")
+                cap.set(cv2.CAP_PROP_POS_FRAMES, new_f)
+                frame_n = new_f
 
         elif key == ord('v'):
             path = browse_video()

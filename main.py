@@ -53,7 +53,7 @@ from tracking.nanotrack import NanoTracker
 from tracking.reid import ReIDEncoder
 from tracking.template_bank import TemplateBank
 from tracking.bw_mask import BWMaskVerifier
-from gui import draw_hud, draw_zoom_inset
+from gui import draw_hud, draw_zoom_inset, draw_timeline
 from drone.blackbox import BlackBox
 from drone.flight_logger import FlightLogger
 
@@ -209,6 +209,35 @@ def main():
     time.sleep(0.3)
     print("\nR=reset  V=video  C=cam  Q=quit\n")
 
+    # video timeline state
+    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) if is_file else 0
+    video_fps    = cap.get(cv2.CAP_PROP_FPS) if is_file else 30
+    if video_fps <= 0: video_fps = 30
+
+    _scrub_pos = [None]
+    _dragging  = [False]
+
+    def _timeline_mouse(event, x, y, flags, param):
+        nonlocal total_frames
+        if not is_file or total_frames <= 0:
+            return
+        fh2, fw2 = param
+        TH = 28
+        bar_x1 = 70
+        bar_x2 = fw2 - 70
+        strip_y = fh2 - TH
+        if y < strip_y or x < bar_x1 or x > bar_x2:
+            return
+        ratio = (x - bar_x1) / max(1, bar_x2 - bar_x1)
+        target = int(max(0, min(total_frames - 1, round(ratio * max(1, total_frames - 1)))))
+        if event == cv2.EVENT_LBUTTONDOWN:
+            _scrub_pos[0] = target
+            _dragging[0] = True
+        elif event == cv2.EVENT_MOUSEMOVE and _dragging[0]:
+            _scrub_pos[0] = target
+        elif event == cv2.EVENT_LBUTTONUP:
+            _dragging[0] = False
+
     detections = []
 
     while True:
@@ -218,7 +247,11 @@ def main():
             time.sleep(0.005)
             continue
 
-        frame_n += 1
+        if is_file:
+            actual_pos = int(cam.current_pos())
+            frame_n = max(0, actual_pos)
+        else:
+            frame_n += 1
         fh, fw  = frame.shape[:2]
         aim_x, aim_y = fw//2, fh//2
 
@@ -466,12 +499,25 @@ def main():
                 'source_label':  (f"{source_label} [{state}]"
                                   f"[{_hud_label(algo_tag)}]{tmpl_str}"),
             })
+            display = draw_timeline(
+                display,
+                frame_number=frame_n,
+                total_frames=total_frames,
+                fps=video_fps,
+                visible=is_file and total_frames > 0,
+            )
+            cv2.setMouseCallback(WINDOW, _timeline_mouse, param=(fh, fw))
+            if _scrub_pos[0] is not None:
+                cam.seek(_scrub_pos[0])
+                frame_n = _scrub_pos[0]
+                _scrub_pos[0] = None
             cv2.imshow(WINDOW, display)
 
             # B&W mask side window — always visible
             bw.show_window(frame, box, BW_WINDOW)
 
-            key = cv2.waitKey(1) & 0xFF
+            raw_key = cv2.waitKey(1)
+            key     = raw_key & 0xFF
 
         # ── keys ──────────────────────────────────────────────────────────────
         def _reset():
@@ -479,6 +525,20 @@ def main():
             nano.reset(); ema_tracker.reset(); bank.reset()
             tier="DETECT"; _prev_nano_box=None
             _prev_gray=None; _motion_suppress_n=0
+
+        # ── A/D: skip ±10s ───────────────────────────────────────────────
+        if is_file and total_frames > 0:
+            skip_f = int(video_fps * 10)
+            if key == ord('d'):
+                new_f = min(total_frames - 1, max(0, frame_n + skip_f))
+                cam.seek(new_f)
+                frame_n = new_f
+                print(f"[SKIP] +10s → frame {frame_n}")
+            elif key == ord('a'):
+                new_f = max(0, frame_n - skip_f)
+                cam.seek(new_f)
+                frame_n = new_f
+                print(f"[SKIP] -10s → frame {frame_n}")
 
         if key == ord('q'): break
         elif key == ord('r'):
@@ -490,7 +550,12 @@ def main():
                 cap,source_label,is_file = open_source("browse")
                 cam = CameraThread(cap,is_file=is_file)
                 time.sleep(0.3)
+                total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) if is_file else 0
+                video_fps = cap.get(cv2.CAP_PROP_FPS) if is_file else 30
+                if video_fps <= 0: video_fps = 30
+                frame_n = 0
                 _reset() if USE_NANO else tracker.reset()
+                print(f"[MAIN] Loaded: {source_label}  frames={total_frames}  fps={video_fps}")
             except Exception as e:
                 print(f"[MAIN] video open failed: {e}")
         elif key == ord('c'):
@@ -499,7 +564,12 @@ def main():
                 cap,source_label,is_file = open_source()
                 cam = CameraThread(cap,is_file=is_file)
                 time.sleep(0.3)
+                total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) if is_file else 0
+                video_fps = cap.get(cv2.CAP_PROP_FPS) if is_file else 30
+                if video_fps <= 0: video_fps = 30
+                frame_n = 0
                 _reset() if USE_NANO else tracker.reset()
+                print(f"[MAIN] Loaded: {source_label}")
             except Exception as e:
                 print(f"[MAIN] cam open failed: {e}")
 
