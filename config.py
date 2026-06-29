@@ -82,9 +82,9 @@ SCAN_CONF    = 0.35    # confidence to FIND a new drone
 LOCKED_CONF  = 0.15    # confidence to KEEP a locked drone
 
 # ── Verification (scan → verify → lock) ──────────────────────────────────────
-CONFIRM_FRAMES    = 8     # frames candidate must persist before auto-lock
-CONFIRM_MAX_JUMP  = 40    # max px candidate can move between verify frames
-REACQUIRE_SECONDS = 1.0   # coast window before rescan
+CONFIRM_FRAMES   = 8     # frames candidate must persist before auto-lock
+CONFIRM_MAX_JUMP = 40    # max px candidate can move between verify frames
+REACQUIRE_SECONDS = 1.0  # coast window before rescan
 
 # ── EMA box smoothing (EMA mode) ──────────────────────────────────────────────
 EMA_POS_ALPHA  = 0.35
@@ -117,8 +117,8 @@ BLACKBOX_MAX_MIN = 10
 FLIGHT_LOG_DIR      = "logs"
 FLIGHT_LOG_INTERVAL = 1
 
-# ── YOLO ROI check ────────────────────────────────────────────────────────────
-YOLO_ROI_CHECK_N  = 20    # ROI YOLO check every N frames
+# ── YOLO verification ────────────────────────────────────────────────────────
+YOLO_VERIFY_EVERY = 20    # run YOLO ROI verify every N frames while tracking
 ROI_EXPAND_FACTOR = 1.5   # expand bbox by this factor for ROI scan
 
 # ── NanoTrack model paths ─────────────────────────────────────────────────────
@@ -136,8 +136,8 @@ TEMPLATE_SIMILARITY_THR = 0.55  # cosine similarity base threshold
 TEMPLATE_SAVE_N         = 15    # try_save() every N frames while NANO LIVE
 REID_CHECK_EVERY        = 20    # verify() every N frames while NANO LIVE
 
-# ── Fix 1: template quality filter ────────────────────────────────────────────
-MIN_BBOX_SIZE     = 16    # min bbox side in px to allow template save
+# ── Fix 1: template quality filter ───────────────────────────────────────────
+MIN_BBOX_SIZE    = 16     # min bbox side in px to allow template save
 BBOX_STABLE_RATIO = 0.25  # max bbox area change ratio between frames
 
 # ── Fix 2: periodic re-seed ───────────────────────────────────────────────────
@@ -154,25 +154,61 @@ VEL_HIGH_THRESHOLD = 40   # px/frame considered fast move
 # ── Fix 5: scale drift detection ─────────────────────────────────────────────
 SCALE_DRIFT_RATIO = 1.8   # bbox area change ratio to trigger re-seed
 
-# ── Motion blur / high movement — YOLO suppression ───────────────────────────
-# All three signals are ORed together. If ANY fires → YOLO skipped that frame.
-#
-# Signal 1: frame difference (whole frame pixel change)
-#   calm scene = 2-5, normal pan = 8-12, fast move/shake = 15+
-MOTION_DIFF_THRESHOLD  = 12.0   # mean pixel diff to call it "high motion"
-#
-# Signal 2: bbox crop blur (Laplacian variance on the tracked region)
-#   sharp = 200+, slightly blurry = 80-200, motion blur = <80
-BLUR_SHARP_THRESHOLD   = 80.0   # below this = blurry → suppress YOLO
-#
-# Signal 3: NanoTrack velocity (already computed, free)
-#   reuses VEL_HIGH_THRESHOLD = 40 px/frame (defined above)
-#
-# Cooldown: after high-motion detected, suppress YOLO for this many extra frames
-# prevents YOLO from firing the very next frame when motion just stopped
-MOTION_SUPPRESS_FRAMES = 5      # extra frames to keep YOLO off after motion ends
-
 # ── Tracker mode ──────────────────────────────────────────────────────────────
 # "nano" = NanoTrack + Re-ID + 5 fixes  (active)
 # "ema"  = original YOLO+EMA            (fallback)
 TRACKER_MODE = "nano"
+
+# ── B&W sky mask verifier ─────────────────────────────────────────────────────
+# Pixels below this brightness = dark object (drone against sky)
+# Sky is bright (~200+), drone is dark (~30-80)
+# Lower value = only very dark objects count
+# Higher value = more pixels count as dark (may include clouds)
+BW_DARK_THRESHOLD  = 80     # 0-255, tune based on your sky brightness
+
+# Expected fraction of bbox that should be dark object
+# Too low (0.0-0.08) = tracking empty sky (drifted off drone)
+# Too high (0.65-1.0) = tracking a building/tree (dark background)
+# Drone in sky should be 8%-65% of bbox area
+BW_DARK_RATIO_MIN  = 0.08   # below this = no drone in bbox
+BW_DARK_RATIO_MAX  = 0.65   # above this = wrong object (dark background)
+
+# ── B&W mask check timing ─────────────────────────────────────────────────────
+# Check mask every N frames (not every frame — avoids single-frame false rescue)
+BW_CHECK_EVERY    = 10    # run mask check every N frames
+
+# How many CONSECUTIVE mask failures before triggering rescue
+# Single cloud passing = 1 fail → ignored
+# Drone actually drifted = multiple fails → rescue triggered
+BW_FAIL_TOLERANCE = 3     # rescue only after N consecutive mask fails
+
+# ── B&W mask — Method 3: isolated blob detection ──────────────────────────────
+BW_DARK_THRESHOLD    = 80    # global dark threshold (sky=bright, drone=dark)
+                              # tune: if drone invisible raise to 100-120
+                              # if too many false blobs lower to 60
+
+BW_BLOB_MIN_AREA     = 4     # minimum blob area in pixels (noise filter)
+BW_BLOB_MAX_AREA     = 3000  # maximum blob area in pixels (cloud filter)
+                              # drone at distance ~20-200px², cloud = thousands
+
+BW_ISOLATION_MIN_DIST = 80   # min distance to nearest blob to be "isolated"
+                              # drone = alone in sky, clouds = grouped together
+                              # raise if birds being mistaken for drone
+
+BW_ASPECT_MAX        = 4.0   # max width/height ratio — filters birds/streaks
+                              # drone ≈ square (1.0-1.5), bird = elongated (3+)
+
+BW_MATCH_IOU         = 0.05  # min IoU between blob and tracked bbox
+                              # low because drone bbox may be larger than blob
+
+# ── B&W mask check timing ─────────────────────────────────────────────────────
+BW_CHECK_EVERY       = 10    # check mask every N frames
+BW_FAIL_TOLERANCE    = 3     # consecutive fails before rescue
+
+BW_MOTION_CHECK_N  = 5     # B&W mask check every N frames during motion
+# ── Motion suppression (Fix 6) ────────────────────────────────────────────────
+MOTION_DIFF_THRESHOLD  = 8.0   # mean frame diff to trigger motion suppress
+BLUR_SHARP_THRESHOLD   = 20    # Laplacian variance below this = motion blur
+MOTION_SUPPRESS_FRAMES = 5     # cooldown frames after motion ends
+
+BW_DETECT_CONFIRM_FRAMES = 5     # B&W blob must be stable N frames before seeding NanoTrack

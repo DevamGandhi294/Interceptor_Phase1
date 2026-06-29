@@ -67,23 +67,25 @@ def _draw_dashed_box(frame, box, color=(255, 100, 0), dash=8):
         cv2.line(frame, (px2, y), (px2, min(y + dash, py2)), color, 1)
 
 
-# ── FC attitude block (Phase 1 addition) ──────────────────────────────────────
+# ── FC attitude block ──────────────────────────────────────────────────────────
 def _draw_fc_attitude(frame, attitude):
     """
     attitude: dict {'yaw':float,'pitch':float,'roll':float} or None.
     Drawn bottom-left so it never overlaps the zoom inset (top-right).
+    Fixed-width format prevents text jitter on video recording.
     """
     fh = frame.shape[0]
     if attitude is None:
-        cv2.putText(frame, "FC: no telemetry", (10, fh - 78),
+        # fixed-width string so it never shifts
+        cv2.putText(frame, "FC: no telemetry  ", (10, fh - 78),
                     FONT, 0.5, C_REACQ, 1)
         return
     yaw   = attitude.get('yaw',   0.0)
     pitch = attitude.get('pitch', 0.0)
     roll  = attitude.get('roll',  0.0)
-    cv2.putText(frame, f"Yaw  : {yaw:+6.1f}", (10, fh - 78), FONT, 0.55, C_FC, 1)
-    cv2.putText(frame, f"Pitch: {pitch:+6.1f}", (10, fh - 60), FONT, 0.55, C_FC, 1)
-    cv2.putText(frame, f"Roll : {roll:+6.1f}", (10, fh - 42), FONT, 0.55, C_FC, 1)
+    cv2.putText(frame, f"Yaw  : {yaw:+7.1f}", (10, fh - 78), FONT, 0.55, C_FC, 1)
+    cv2.putText(frame, f"Pitch: {pitch:+7.1f}", (10, fh - 60), FONT, 0.55, C_FC, 1)
+    cv2.putText(frame, f"Roll : {roll:+7.1f}", (10, fh - 42), FONT, 0.55, C_FC, 1)
 
 
 # ── Main entry point ──────────────────────────────────────────────────────────
@@ -154,14 +156,15 @@ def draw_hud(frame, state):
                 cls_id = matched[5] if len(matched) > 5 else 0
                 label = f"LOCKED {CLASSES[cls_id]}"
             elif reacq:
-                label = f"RE-ACQ {tracker.reacquire_remaining:.1f}s"
+                label = f"RE-ACQ {tracker.reacquire_remaining:4.1f}s"
             else:
-                label = f"COAST {tracker.lost_frames}/{tracker.MAX_LOST}"
+                label = f"COAST  {tracker.lost_frames:3d}/{tracker.MAX_LOST}"
             cv2.putText(frame, label, (bx1, by1 - 22), FONT, 0.5, color, 1)
 
         dx, dy = delta
-        cv2.putText(frame, f"dX:{dx:+d}px", (10, fh - 24), FONT, 0.65, C_LOCK, 2)
-        cv2.putText(frame, f"dY:{dy:+d}px", (10, fh - 4), FONT, 0.65, C_LOCK, 2)
+        # fixed-width: sign + 4 digits + "px" — never changes width
+        cv2.putText(frame, f"dX:{dx:+5d}px", (10, fh - 24), FONT, 0.65, C_LOCK, 2)
+        cv2.putText(frame, f"dY:{dy:+5d}px", (10, fh -  4), FONT, 0.65, C_LOCK, 2)
 
         # Track health bar
         if tracker:
@@ -173,7 +176,8 @@ def draw_hud(frame, state):
                 ratio = tracker.reacquire_remaining / REACQUIRE_SECONDS
                 rfill = int(bw * ratio)
                 cv2.rectangle(frame, (fw - 160, 32), (fw - 10, 48), (50, 50, 50), -1)
-                cv2.rectangle(frame, (fw - 160, 32), (fw - 160 + rfill, 48), C_REACQ, -1)
+                cv2.rectangle(frame, (fw - 160, 32),
+                              (fw - 160 + rfill, 48), C_REACQ, -1)
 
     # Crosshair colour by state
     cross = (C_LOCK if (lock_active and not (tracker and tracker.reacquiring))
@@ -184,14 +188,14 @@ def draw_hud(frame, state):
     # FC attitude (bottom-left)
     _draw_fc_attitude(frame, attitude)
 
-    # Top-left info
-    cv2.putText(frame, f"FPS: {fps:.1f}", (10, 25), FONT, 0.7, C_INFO, 2)
-    cv2.putText(frame, f"Drones: {len(detections)}", (10, 55), FONT, 0.7, C_INFO, 2)
+    # Top-left info — fixed-width to prevent jitter on video recording
+    cv2.putText(frame, f"FPS: {fps:5.1f}",        (10, 25), FONT, 0.7, C_INFO, 2)
+    cv2.putText(frame, f"Drones: {len(detections):2d}", (10, 55), FONT, 0.7, C_INFO, 2)
     cv2.putText(frame, "SPACE=lock R=reset V=video C=cam Q=quit",
                 (10, 85), FONT, 0.4, C_DIM, 1)
 
-    # Source label bottom-right
-    txt = f"SRC: {source_label}"
+    # Source label bottom-right — padded to fixed width to stop horizontal shift
+    txt = f"SRC: {source_label:<45}"
     (tw, _), _ = cv2.getTextSize(txt, FONT, 0.4, 1)
     cv2.putText(frame, txt, (fw - tw - 8, fh - 8), FONT, 0.4, (100, 200, 100), 1)
 
