@@ -7,5 +7,5 @@ dist/
 build/
 *.egg-info/
 videos/
-drone-tracking/
+drone_tracking/
 *.mov
