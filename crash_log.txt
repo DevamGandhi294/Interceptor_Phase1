@@ -1,6 +1,0 @@
-Traceback (most recent call last):
-  File "D:\Anantkaal\drone\PHASE1\main.py", line 513, in <module>
-    main()
-  File "D:\Anantkaal\drone\PHASE1\main.py", line 312, in main
-    roi_dets = _roi_detections(
-TypeError: _roi_detections() takes 4 positional arguments but 6 were given
