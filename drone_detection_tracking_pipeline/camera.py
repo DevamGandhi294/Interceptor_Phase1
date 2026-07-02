@@ -8,6 +8,7 @@ import time
 import cv2
 
 from config import WIDTH, HEIGHT, TARGET_FPS, CAMERA_INDEX
+from libcamera_source import LibcameraCapture
 
 
 def _browse_video_file():
@@ -48,6 +49,16 @@ def open_source(source=None, log_fn=None):
         h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         log(f"[CAM] {label}: {w}x{h} @ {TARGET_FPS}fps  index={idx}")
         return cap
+
+    if source == "libcamera":
+        log(f"[CAM] Opening libcamerasrc @ {WIDTH}x{HEIGHT} {TARGET_FPS}fps")
+        cap = LibcameraCapture(width=WIDTH, height=HEIGHT, fps=TARGET_FPS)
+        if not cap.isOpened():
+            raise RuntimeError(
+                "Failed to open libcamerasrc pipeline. Make sure you're running "
+                "inside the libcamera devenv (meson devenv -C ~/libcamera/build -- python3 main.py ...)"
+            )
+        return cap, "Radxa CSI Camera (libcamera)", False
 
     if source == "browse":
         source = _browse_video_file()
@@ -187,4 +198,6 @@ class CameraThread:
         try:
             self.cap.release()
         except Exception:
-            pass
+            pass"""Camera and video source handling."""
+
+
