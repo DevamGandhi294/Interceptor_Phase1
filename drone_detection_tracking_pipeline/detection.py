@@ -46,7 +46,10 @@ class Detector:
     def _build_session(self, opts, model_path):
         if USE_NPU:
             qnn_model = model_path or YOLO_QNN_MODEL
-            if os.path.exists(qnn_model):
+            available_providers = ort.get_available_providers()
+            if "QNNExecutionProvider" not in available_providers:
+                print("[DET] QNN provider not available — CPU fallback")
+            elif os.path.exists(qnn_model):
                 try:
                     sess = ort.InferenceSession(
                         qnn_model,

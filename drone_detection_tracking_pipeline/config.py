@@ -1,5 +1,6 @@
 """Shared constants for the drone detection and tracking pipeline."""
 
+import os
 from pathlib import Path
 import platform as _platform
 
@@ -29,7 +30,9 @@ YOLO_TILE_MIN_SIZE = 320
 NANO_MODEL_BACKBONE = str(MODELS_DIR / "nanotrack_backbone_sim.onnx")
 NANO_MODEL_HEAD = str(MODELS_DIR / "nanotrack_head_sim.onnx")
 
-USE_NPU = _IS_LIN
+# QNN is opt-in because most local Linux machines do not have the provider or
+# external-data bundle required by the accelerated model.
+USE_NPU = _IS_LIN and os.getenv("ENABLE_QNN", "0") == "1"
 TRACKER_MODE = "nano"
 
 # Detection / tracking thresholds
