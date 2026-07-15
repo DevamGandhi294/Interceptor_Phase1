@@ -1,80 +1,37 @@
 """
 config.py  —  Shared constants for the Aim Tracker system
-=========================================================
-All magic numbers live here. Platform detection at top so every
-path/port resolves correctly on Windows (laptop) and Linux (Radxa).
-No duplicate definitions — each constant set ONCE.
+==========================================================
+Two modes:
+  Windows dev machine  → USE_NPU=False, CPU ONNX
+  Radxa Dragon Q6A     → USE_NPU=True,  QNN Hexagon NPU
 """
 
 import platform as _platform
 
-# ── Platform detection (must be first) ────────────────────────────────────────
 _IS_WIN = _platform.system() == "Windows"
 _IS_LIN = _platform.system() == "Linux"
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  CAMERA
-# ══════════════════════════════════════════════════════════════════════════════
+
+# ── Camera ────────────────────────────────────────────────────────────────────
 WIDTH        = 640
 HEIGHT       = 480
 TARGET_FPS   = 30
-CAMERA_INDEX = 0 if _IS_WIN else 19              # USB webcam usually 0 on both Windows and Radxa
-CAMERA_IS_MIPI = False        # True on Radxa if using MIPI CSI cam (GStreamer)
+CAMERA_INDEX = 19 if _IS_LIN else 1   # 19 on Radxa, 1 on Windows
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  TRACKING
-# ══════════════════════════════════════════════════════════════════════════════
-DEAD_ZONE_W  = 60
-DEAD_ZONE_H  = 60
-TRACK_HALF_W = 80
-TRACK_HALF_H = 80
-
-REACQUIRE_SECONDS  = 1.0      # Kalman coast / re-acquire window (was 5.0)
-YOLO_RECHECK_EVERY = 15       # frames between YOLO drift re-checks
-DRIFT_IOU_MIN      = 0.30     # below this IoU at re-check -> re-init DaSiam
-FAST_RESEED_PX     = 60       # DaSiam vs Kalman gap that triggers re-seed
-
-# ── DaSiamRPN model paths (CPU ONNX) ──────────────────────────────────────────
-DASIAMRPN_MODEL       = "models/dasiamrpn_model.onnx"
-DASIAMRPN_KERNEL_CLS1 = "models/dasiamrpn_kernel_cls1.onnx"
-DASIAMRPN_KERNEL_R1   = "models/dasiamrpn_kernel_r1.onnx"
-
-# ══════════════════════════════════════════════════════════════════════════════
-#  NPU / RADXA
-# ══════════════════════════════════════════════════════════════════════════════
-# Use NPU (QNN) on Radxa/Linux; CPU on Windows laptop.
-USE_NPU         = _IS_LIN
-# QNN-converted YOLO model (created on Radxa via AI Hub / QAIRT).
-# Falls back to the CPU .onnx automatically if this doesn't exist.
-YOLO_QNN_MODEL = "models/best1_qnn.onnx"   # was .bin
-QNN_BACKEND_LIB = "libQnnHtp.so"     # Hexagon Tensor Processor backend
-
-# ══════════════════════════════════════════════════════════════════════════════
-#  SERIAL / FLIGHT CONTROLLER (MSP)
-# ══════════════════════════════════════════════════════════════════════════════
-PORT = "COM3" if _IS_WIN else "/dev/ttyACM0"   # FC over MSP
+# ── Serial / FC ───────────────────────────────────────────────────────────────
+PORT = "COM3"      if _IS_WIN else "/dev/ttyACM0"
 BAUD = 115200
 
-MOTOR_STOP = 1000
-MOTOR_RUN  = 1200
-
-# Motor index mapping (SpeedyBee F405 V3)
-M1 = 0   # Front-Left
-M2 = 1   # Front-Right
-M3 = 2   # Rear-Left
-M4 = 3   # Rear-Right
-
-# ══════════════════════════════════════════════════════════════════════════════
-#  CRSF RECEIVER (ELRS)
-# ══════════════════════════════════════════════════════════════════════════════
-# NOTE: /dev/ttyAMA0 is Pi-style. On Radxa Dragon Q6A confirm with
-#       `ls /dev/tty*` — it may be /dev/ttyHS0 or similar. Update here.
+# ── ELRS CRSF receiver ────────────────────────────────────────────────────────
 CRSF_PORT = "COM4" if _IS_WIN else "/dev/ttyAMA0"
 CRSF_BAUD = 420000
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  RC OVERRIDE
-# ══════════════════════════════════════════════════════════════════════════════
+# ── Motor index mapping ───────────────────────────────────────────────────────
+M1 = 0; M2 = 1; M3 = 2; M4 = 3
+MOTOR_STOP = 1000
+MOTOR_RUN  = 1200
+
+# ── RC Override ───────────────────────────────────────────────────────────────
 RC_CENTER           = 1500
 RC_OFFSET           = 60
 RC_MIN_OFFSET       = 15
@@ -85,13 +42,9 @@ RC_FOLLOW_CHANNEL   = 8
 RC_FOLLOW_THRESHOLD = 1700
 RC_AUTO_THROTTLE    = 1500
 
-# Phase 1 safety: FALSE = open-loop (compute + log RC, send NOTHING to FC).
-# TRUE = closed-loop (RC override IS sent). Keep FALSE on the tripod.
-ENABLE_FC_OUTPUT = False
-
 # ── Auto-follow trigger ───────────────────────────────────────────────────────
-AUTO_TRIGGER_CH  = 8          # CH8 = SD switch on Boxer
-AUTO_TRIGGER_THR = 1700       # CH8 above this = AUTO ON
+AUTO_TRIGGER_CH  = 8
+AUTO_TRIGGER_THR = 1700
 
 # ── Auto-mode RC outputs ──────────────────────────────────────────────────────
 AUTO_PITCH_PWM  = 1600
@@ -107,9 +60,7 @@ KP_Z             = 0.08
 Z_DEADZONE       = 500
 Z_MAX_CORRECTION = 300
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  HUD COLOURS (BGR)
-# ══════════════════════════════════════════════════════════════════════════════
+# ── HUD colours (BGR) ─────────────────────────────────────────────────────────
 AIM_COLOR       = (0,   255,   0)
 LOCK_COLOR      = (0,    60, 255)
 CMD_COLOR       = (0,   220, 255)
@@ -120,62 +71,123 @@ FC_COLOR        = (200, 200,  50)
 ARMED_COLOR     = (0,   255,   0)
 DISARMED_COLOR  = (0,    60, 255)
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  SMALL OBJECT DETECTOR
-# ══════════════════════════════════════════════════════════════════════════════
-SOD_MIN_AREA    =    4
-SOD_MAX_AREA    = 5000
-SOD_MIN_DIM     =    2
-SOD_MAX_DIM     =  120
-SOD_MAX_ASPECT  =    8.0
-SOD_H_TOL       =   18
-SOD_S_TOL       =   60
-SOD_V_TOL       =   60
-SOD_BORDER_PX   =   24
-SOD_BG_RESAMPLE =   60
+# ── Tracking ROI ──────────────────────────────────────────────────────────────
+DEAD_ZONE_W  = 60
+DEAD_ZONE_H  = 60
+TRACK_HALF_W = 80
+TRACK_HALF_H = 80
 
-# ── CLAHE ─────────────────────────────────────────────────────────────────────
-CLAHE_CLIP_LIMIT = 3.0
-CLAHE_TILE_GRID  = (8, 8)
+# ── Detection thresholds ──────────────────────────────────────────────────────
+SCAN_CONF    = 0.35
+LOCKED_CONF  = 0.15
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  KALMAN FILTER
-# ══════════════════════════════════════════════════════════════════════════════
-KALMAN_PROCESS_NOISE  = 0.03
-KALMAN_MEASURE_NOISE  = 0.5
-KALMAN_LOST_TIMEOUT_S = 1.0   # was 3.0 — faster give-up
-KALMAN_RELOCK_EVERY   = 8
+# ── Verification ─────────────────────────────────────────────────────────────
+CONFIRM_FRAMES    = 8
+CONFIRM_MAX_JUMP  = 40
+REACQUIRE_SECONDS = 1.0
 
-# ── DriftGuard ────────────────────────────────────────────────────────────────
-DRIFT_BOUNDARY_PX        = 40
-DRIFT_BOUNDARY_TIMEOUT_S = 5.0
-DRIFT_SIZE_SPIKE_RATIO   = 2.5
-DRIFT_SIZE_HISTORY       = 20
-DRIFT_ASPECT_MAX         = 4.0
+# ── EMA smoothing ─────────────────────────────────────────────────────────────
+EMA_POS_ALPHA  = 0.35
+EMA_SIZE_ALPHA = 0.25
+MEDIAN_WINDOW  = 5
 
-# ── LockConfirmation ──────────────────────────────────────────────────────────
-CONFIRM_FRAMES     = 8
-CONFIRM_MAX_JUMP   = 30
-CONFIRM_SIZE_RATIO = 2.5
-CONFIRM_SCORE_MIN  = 0.12
+# ── Lost / coast handling ─────────────────────────────────────────────────────
+MAX_COAST_FRAMES = 15
+MATCH_DIST       = 150
 
-# ── AutoRetarget ──────────────────────────────────────────────────────────────
-RETARGET_TIMEOUT_S = 12.0
+# ── Kalman ────────────────────────────────────────────────────────────────────
+KALMAN_TAKEOVER_FRAMES = 20
 
-# ── AimQualityScorer ──────────────────────────────────────────────────────────
-AIM_QUALITY_HISTORY = 8
+# ── NPU (Qualcomm QCS6490 / Hexagon) ─────────────────────────────────────────
+USE_NPU         = _IS_LIN   # auto True on Radxa, False on Windows
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  RECORDING / LOGGING
-# ══════════════════════════════════════════════════════════════════════════════
-BLACKBOX_DIR     = "~/Downloads/blackbox" if _IS_WIN else "blackbox"
+# ── Team's NPU model — fill this in when team shares the bin ─────────────────
+QNN_MODEL       = "models/phase1_qnn.bin"   # ← team's compiled QNN binary
+QNN_BACKEND_LIB = "libQnnHtp.so"            # ← Hexagon backend (on Radxa)
+
+# ── CPU fallback model (Windows dev / when NPU unavailable) ──────────────────
+YOLO_CPU_MODEL  = "phase1.onnx"             # ← plain ONNX for CPU
+
+# ── Detection params ──────────────────────────────────────────────────────────
+DET_CONF       = 0.25
+DET_NMS_IOU    = 0.45
+DET_INPUT_SIZE = 640
+
+# legacy aliases
+RKNN_MODEL      = QNN_MODEL
+RKNN_CORE_MASK  = ""
+YOLO_QNN_MODEL  = QNN_MODEL
+
+# ── Runtime ───────────────────────────────────────────────────────────────────
+HEADLESS         = _IS_LIN   # headless on Radxa (use Flask), window on Windows
+ENABLE_DRONE     = False
+ENABLE_FC_OUTPUT = False
+
+# ── BlackBox ──────────────────────────────────────────────────────────────────
+BLACKBOX_DIR     = "blackbox"
 BLACKBOX_FPS     = 30
 BLACKBOX_MAX_MIN = 10
 
+# ── FlightLogger ──────────────────────────────────────────────────────────────
 FLIGHT_LOG_DIR      = "logs"
 FLIGHT_LOG_INTERVAL = 1
 
-HEADLESS = False
+# ── YOLO verification ─────────────────────────────────────────────────────────
+YOLO_VERIFY_EVERY = 20
+ROI_EXPAND_FACTOR = 1.5
 
-ENABLE_DRONE = False
+# ── NanoTrack model paths ─────────────────────────────────────────────────────
+NANO_MODEL_BACKBONE = "models/nanotrack_backbone_sim.onnx"
+NANO_MODEL_HEAD     = "models/nanotrack_head_sim.onnx"
 
+# ── NanoTrack EMA smoothing ───────────────────────────────────────────────────
+NANO_EMA_POS_ALPHA  = 0.35
+NANO_EMA_SIZE_ALPHA = 0.20
+NANO_MEDIAN_WINDOW  = 5
+
+# ── Re-ID template bank ───────────────────────────────────────────────────────
+TEMPLATE_BANK_SIZE      = 10
+TEMPLATE_SIMILARITY_THR = 0.55
+TEMPLATE_SAVE_N         = 15
+REID_CHECK_EVERY        = 20
+
+# ── Fix 1: template quality filter ───────────────────────────────────────────
+MIN_BBOX_SIZE     = 16
+BBOX_STABLE_RATIO = 0.25
+
+# ── Fix 2: periodic re-seed ───────────────────────────────────────────────────
+RESEED_EVERY = 60
+
+# ── Fix 3: adaptive Re-ID threshold ──────────────────────────────────────────
+ADAPTIVE_THR_FACTOR    = 0.85
+MIN_TEMPLATES_ADAPTIVE = 5
+
+# ── Fix 4: velocity ───────────────────────────────────────────────────────────
+VEL_HISTORY        = 5
+VEL_HIGH_THRESHOLD = 40
+
+# ── Fix 5: scale drift ────────────────────────────────────────────────────────
+SCALE_DRIFT_RATIO = 1.8
+
+# ── Tracker mode ──────────────────────────────────────────────────────────────
+TRACKER_MODE = "nano"
+
+# ── B&W mask ──────────────────────────────────────────────────────────────────
+BW_DARK_THRESHOLD     = 80
+BW_DARK_RATIO_MIN     = 0.08
+BW_DARK_RATIO_MAX     = 0.65
+BW_CHECK_EVERY        = 10
+BW_FAIL_TOLERANCE     = 3
+BW_BLOB_MIN_AREA      = 4
+BW_BLOB_MAX_AREA      = 800
+BW_ISOLATION_MIN_DIST = 120
+BW_ASPECT_MAX         = 3.0
+BW_MATCH_IOU          = 0.05
+BW_MOTION_CHECK_N     = 5
+
+# ── Motion suppression ────────────────────────────────────────────────────────
+MOTION_DIFF_THRESHOLD  = 8.0
+BLUR_SHARP_THRESHOLD   = 20
+MOTION_SUPPRESS_FRAMES = 5
+
+BW_DETECT_CONFIRM_FRAMES = 5

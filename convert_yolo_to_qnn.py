@@ -26,7 +26,7 @@ INPUT_SHAPE = (1, 3, 640, 640)
 # and paste the exact QCS6490 / Dragonwing entry here.
 DEVICE_NAME = "Dragonwing RB3 Gen 2 Vision Kit"
 
-OUT_PATH = "models/best1_qnn.bin"
+OUT_PATH = "models/best1_qnn.onnx" 
 
 
 def main():
@@ -58,7 +58,7 @@ def main():
     compile_job = hub.submit_compile_job(
         model=quant_model,
         device=device,
-        options="--target_runtime qnn_context_binary --quantize_io",
+        options="--target_runtime onnx", 
     )
     compile_job.wait()
     if not compile_job.get_status().success:

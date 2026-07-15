@@ -28,7 +28,6 @@ import numpy as np
 from config import WIDTH, HEIGHT, HEADLESS, ENABLE_DRONE
 from camera import open_source, CameraThread
 from detection import Detector, CLASSES
-from tracking.kalman import KalmanTracker, best_match
 from gui import draw_hud, draw_zoom_inset
 from drone.blackbox import BlackBox
 from drone.flight_logger import FlightLogger
@@ -43,7 +42,6 @@ if ENABLE_DRONE:
         print(f"[MAIN] command_sender unavailable ({e}) — vision-only mode")
 
 
-# ── FPS counter ───────────────────────────────────────────────────────────────
 class FPSCounter:
     def __init__(self, avg_over=30):
         self.ts = []
@@ -78,6 +76,8 @@ def main(args):
         cv2.waitKey(1)
     else:
         print("[MAIN] HEADLESS mode — no GUI window. CH8=lock, Ctrl-C=quit")
+
+    print(f"[MAIN] Tracker: {TRACKER}")
 
     # ── modules ────────────────────────────────────────────────────────────────
     detector = Detector(
@@ -126,7 +126,7 @@ def main(args):
         # ── detection ──────────────────────────────────────────────────────────
         detections = detector.run(frame)
 
-        # ── tracking ───────────────────────────────────────────────────────────
+        # ── tracking (ByteTrack: association is internal) ────────────────────────
         box_area = 0
         if lock_active:
             if tracker.reacquiring:
@@ -148,18 +148,14 @@ def main(args):
                         delta = (0, 0)
 
             elif tracker.initialized:
+                match = tracker.update_with_detections(detections)
                 predicted_box = tracker.predict()
-                match = best_match(detections, predicted_box,
-                                   max_dist=tracker.REMATCH_DIST)
                 if match:
-                    tracker.update(match)
                     matched_box = match
-                    predicted_box = tracker.predict()
                     bx1, by1, bx2, by2 = match[:4]
                     delta = ((bx1 + bx2) // 2 - aim_x, (by1 + by2) // 2 - aim_y)
                     box_area = (bx2 - bx1) * (by2 - by1)
                 else:
-                    tracker.mark_lost()
                     matched_box = None
                     if predicted_box:
                         bx1, by1, bx2, by2 = predicted_box
