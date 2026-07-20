@@ -1,0 +1,25 @@
+================================================================================
+  DRONE FOLLOW SYSTEM  —  Flight Log
+  Start : 2026-07-17 12:34:29
+  File  : flight_20260717_123429.txt
+================================================================================
+  Columns (CSV after this block):
+    time_s   | seconds since flight start
+    fps      | display FPS
+    locked   | 1/0 target locked
+    dir      | direction command
+    dx       | pixel error X
+    dy       | pixel error Y
+    tracker  | tracker status string
+    area_px2 | bounding-box area (pixels²)
+    dist_cm  | estimated distance (cm)
+    armed    | FC armed 1/0
+    follow   | auto-follow active 1/0
+    throttle | CH3 µs
+    voltage  | battery voltage (V)
+    roll     | FC roll (°)
+    pitch    | FC pitch (°)
+    yaw      | FC yaw (°)
+    m1..m4   | motor µs
+--------------------------------------------------------------------------------
+time_s,fps,locked,dir,dx,dy,tracker,area_px2,dist_cm,armed,follow,throttle,voltage,roll,pitch,yaw,m1,m2,m3,m4

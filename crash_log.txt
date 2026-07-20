@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  File "/home/radxa/Yolo_Npu/Interceptor_Phase1/main.py", line 528, in <module>
+    main(detector=detector, blackbox=blackbox)
+  File "/home/radxa/Yolo_Npu/Interceptor_Phase1/main.py", line 260, in main
+    raise RuntimeError("NPU unavailable at startup (run ./npu_recover.sh)")
+RuntimeError: NPU unavailable at startup (run ./npu_recover.sh)

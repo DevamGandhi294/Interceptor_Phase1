@@ -1,0 +1,13 @@
+# leave the libcamera devenv shell
+exit          # or open a fresh terminal
+
+cd /home/radxa/Yolo_Npu/Interceptor_Phase1
+meson devenv -C ~/libcamera/build
+source ~/myenv/bin/activate
+python3 main.py
+
+cd ..
+
+export LD_LIBRARY_PATH=/home/radxa/qairt/2.42.0.251225/lib/aarch64-oe-linux-gcc11.2:$LD_LIBRARY_PATH
+export ADSP_LIBRARY_PATH=/home/radxa/qairt/2.42.0.251225/lib/hexagon-v68/unsigned
+python3 npu_test.py
