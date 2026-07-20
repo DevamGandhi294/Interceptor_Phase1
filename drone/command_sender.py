@@ -3,9 +3,10 @@ drone/command_sender.py  —  RC + FC bridge with CH8 mode switch
 ================================================================
 CH8 is the master mode selector, read live from the ELRS receiver:
 
-    1400 <= CH8 <= 1600   ->  AUTO/ML  : ML commands drive the FC
-                                         (if no target -> neutral hold)
-    otherwise             ->  MANUAL   : RC passed straight to FC
+    CH8 <  1400          ->  MANUAL   : RC passthrough, tracker OFF
+    1400 <= CH8 <= 1600  ->  MANUAL   : RC passthrough, tracker ON (find & track)
+    CH8 >  1600          ->  AUTO     : ML drives FC if target locked
+                                        (no lock -> neutral hold)
 
 Data paths (both confirmed working):
     ELRS RC  -> Radxa /dev/ttyMSM0  (CRSFReader)
@@ -32,19 +33,21 @@ import time
 
 from config import (
     ENABLE_FC_OUTPUT, PORT, BAUD, WIDTH, HEIGHT, RC_CENTER,
-    AUTO_PITCH_PWM, YAW_MAX_OFFSET, YAW_TIMEOUT_S,
+    AUTO_PITCH_PWM, YAW_MAX_OFFSET, YAW_TIMEOUT_S, PITCH_MAX_OFFSET,
     THR_MAX_OFFSET, THR_MIN_SAFE, THR_MAX_SAFE,
+    MODE_SWITCH_CH, TRACK_LOW, TRACK_HIGH,
+    STATE1_NAME, STATE2_NAME, STATE3_LOCK_NAME, STATE3_WAIT_NAME,
 )
 from drone.crsf_reader import CRSFReader
 from drone.fc_reader   import FCReader
 
 MSP_SET_RAW_RC = 200
 
-# ── CH8 mode switch ───────────────────────────────────────────────────────────
-MODE_SWITCH_CH   = 8       # channel index (1-based)
-# AUTO/ML only when CH8 sits inside this window; otherwise MANUAL passthrough.
-AUTO_WINDOW_LOW  = 1400
-AUTO_WINDOW_HIGH = 1600
+# ── CH8 three-state mode switch ───────────────────────────────────────────────
+#   CH8 < TRACK_LOW                 -> STATE 1: MANUAL, tracker OFF
+#   TRACK_LOW <= CH8 <= TRACK_HIGH  -> STATE 2: MANUAL, tracker ON (find & verify)
+#   CH8 > TRACK_HIGH                -> STATE 3: AUTO, ML drives FC (if locked)
+# Thresholds and state names all live in config.py.
 
 # Neutral outputs used in AUTO mode while waiting for a target lock
 NEUTRAL_ROLL     = RC_CENTER
@@ -157,13 +160,16 @@ class CommandSender:
     def _read_ch8(self) -> int:
         ch  = self._crsf.channels()
         idx = MODE_SWITCH_CH - 1
-        return ch[idx] if len(ch) > idx else 2000  # default outside window = MANUAL (safe)
+        return ch[idx] if len(ch) > idx else 1000  # default low = MANUAL, tracker off (safe)
 
     def _is_auto_mode(self) -> bool:
-        """AUTO when CH8 is inside [LOW..HIGH], OR GUI forced auto."""
-        ch8 = self._read_ch8()
-        in_window = AUTO_WINDOW_LOW <= ch8 <= AUTO_WINDOW_HIGH
-        return in_window or self._gui_auto_request
+        """State 3: CH8 > TRACK_HIGH -> ML drives the FC. GUI can also force it."""
+        return (self._read_ch8() > TRACK_HIGH) or self._gui_auto_request
+
+    def is_tracking_enabled(self) -> bool:
+        """State 2 or 3: CH8 >= TRACK_LOW -> tracker should run (find & track).
+        Below TRACK_LOW the tracker stays off. GUI auto also enables it."""
+        return (self._read_ch8() >= TRACK_LOW) or self._gui_auto_request
 
     def get_mode(self) -> str:
         with self._sent_lock:
@@ -243,6 +249,14 @@ class CommandSender:
         thr    = base + ratio * THR_MAX_OFFSET
         return int(max(THR_MIN_SAFE, min(THR_MAX_SAFE, thr)))
 
+    def _dy_to_pitch_pwm(self, dy: int) -> int:
+        """Map vertical pixel error -> pitch PWM.
+        Target above center (dy negative) -> pitch forward/up.
+        Uses PITCH_MAX_OFFSET around RC_CENTER."""
+        half_h = HEIGHT / 2.0
+        ratio  = max(-1.0, min(1.0, (-dy) / half_h))
+        return int(RC_CENTER + ratio * PITCH_MAX_OFFSET)
+
     # ── RC FORWARDING LOOP (50 Hz) ────────────────────────────────────────────
 
     def _loop(self):
@@ -261,6 +275,7 @@ class CommandSender:
             ch5, ch6, ch7, ch8 = ch[4], ch[5], ch[6], ch[7]
 
             auto_mode = self._is_auto_mode()
+            tracking  = self.is_tracking_enabled()
 
             # Mode-change edge -> request a fresh lock when entering AUTO
             if auto_mode and not self._prev_mode_auto:
@@ -276,26 +291,28 @@ class CommandSender:
                          and self._base_valid)
 
             if not auto_mode:
-                # ── MODE 1: MANUAL — pure RC passthrough ──
+                # ── STATE 1 & 2: MANUAL — pilot flies, RC passthrough ──
                 out  = [roll, pilot_pitch, pilot_throttle, pilot_yaw,
                         ch5, ch6, ch7, ch8]
-                mode = "MANUAL"
+                mode = STATE2_NAME if tracking else STATE1_NAME
 
             elif ml_active:
-                # ── MODE 2: AUTO — ML drives the aircraft ──
+                # ── STATE 3: AUTO — ML drives the aircraft (target locked) ──
+                #   dx -> yaw   (left/right)
+                #   dy -> pitch (up/down)     [changed from throttle]
+                #   throttle held at pilot base throttle captured at lock
                 final_yaw      = self._dx_to_yaw_pwm(self._dx_latest)
-                final_pitch    = AUTO_PITCH_PWM
-                final_throttle = self._dy_to_throttle_pwm(
-                    self._dy_latest, self._base_throttle)
+                final_pitch    = self._dy_to_pitch_pwm(self._dy_latest)
+                final_throttle = self._base_throttle
                 out  = [NEUTRAL_ROLL, final_pitch, final_throttle, final_yaw,
                         ch5, ch6, ch7, ch8]
-                mode = "AUTO-LOCK"
+                mode = STATE3_LOCK_NAME
 
             else:
-                # ── AUTO mode but NO target yet — neutral hold, wait for lock ──
+                # ── STATE 3 but NO lock yet — neutral hold, wait for target ──
                 out  = [NEUTRAL_ROLL, NEUTRAL_PITCH, NEUTRAL_THROTTLE,
                         NEUTRAL_YAW, ch5, ch6, ch7, ch8]
-                mode = "AUTO-WAIT"
+                mode = STATE3_WAIT_NAME
 
             with self._sent_lock:
                 self._last_sent = list(out)
