@@ -21,7 +21,7 @@ CAMERA_INDEX = 1
 CAMERA_IS_MIPI = _IS_LIN
 
 # ── Serial / FC ───────────────────────────────────────────────────────────────
-PORT = "COM3"      if _IS_WIN else "/dev/ttyUSB1"
+PORT = "COM3"      if _IS_WIN else "/dev/ttyUSB0"
 BAUD = 115200
 
 # ── NanoTrack model paths ─────────────────────────────────────────────────────
@@ -60,13 +60,31 @@ RC_AUTO_THROTTLE    = 1500
 AUTO_TRIGGER_CH  = 8
 AUTO_TRIGGER_THR = 1700
 
-# ── Auto-mode RC outputs ──────────────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════════════════════
+#  AUTO-MODE RC OUTPUTS  (STATE 3 — ML control)
+#  Current vertical mode:  dx -> YAW (left/right) , dy -> PITCH (up/down)
+#  Throttle is held at the pilot's base throttle captured at the moment of lock.
+# ══════════════════════════════════════════════════════════════════════════════
+
+# Legacy fixed forward-lean — NOT used while dy drives pitch. Kept for reference.
 AUTO_PITCH_PWM  = 1600
-YAW_MAX_OFFSET  = 350
+
+# How long a target lock stays "fresh" before ML releases control (seconds).
 YAW_TIMEOUT_S   = 0.5
+
+# ── Yaw control  (dx -> left / right) ─────────────────────────────────────────
+# Max yaw swing away from center (1500). Bigger = faster/sharper turns.
+YAW_MAX_OFFSET  = 350
+
+# ── Pitch control  (dy -> up / down)  ← ACTIVE vertical axis ───────────────────
+# Max pitch swing away from center (1500). Bigger = faster climb/dive chase.
+PITCH_MAX_OFFSET = 300
+
+# ── Throttle control  (held at pilot base in pitch mode) ──────────────────────
+# THR_MAX_OFFSET is only used if you switch dy back to throttle control.
 THR_MAX_OFFSET  = 290
-THR_MIN_SAFE    = 900
-THR_MAX_SAFE    = 2000
+THR_MIN_SAFE    = 900     # throttle hard floor (safety clamp)
+THR_MAX_SAFE    = 2000    # throttle hard ceiling (safety clamp)
 
 # ── Target area Z-axis control ────────────────────────────────────────────────
 TARGET_BOX_AREA  = 6000
@@ -215,3 +233,25 @@ DEEPSORT_AUTO_LOCK = True
 
 # ── ReID extras ───────────────────────────────────────────────────────────────
 ENABLE_REID_EXTRAS = False   # True = ReID confirm + velocity + scale-drift
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  CH8 THREE-STATE MODE SWITCH
+#    CH8 < TRACK_LOW                 -> STATE 1  (detection OFF, pilot flies)
+#    TRACK_LOW <= CH8 <= TRACK_HIGH  -> STATE 2  (detection ON: find & verify)
+#    CH8 > TRACK_HIGH                -> STATE 3  (auto tracking / ML control)
+# ══════════════════════════════════════════════════════════════════════════════
+MODE_SWITCH_CH = 8          # which RC channel selects the mode (1-based)
+TRACK_LOW      = 1400       # state 1 -> state 2 boundary
+TRACK_HIGH     = 1600       # state 2 -> state 3 boundary
+
+# ── State names shown on the Flask HUD (rename freely) ────────────────────────
+STATE1_NAME      = "STANDBY"              # CH8 < 1400
+STATE2_NAME      = "SEARCHING"            # 1400-1600, looking for target
+STATE3_LOCK_NAME = "ENGAGED - LOCK"       # >1600, target locked, ML flying
+STATE3_WAIT_NAME = "ENGAGED - NO TARGET"  # >1600, waiting for a lock
+
+# ── State colours on the HUD (BGR, OpenCV) ────────────────────────────────────
+STATE1_COLOR      = (180, 180, 180)   # grey   — standby
+STATE2_COLOR      = (0,   220, 255)   # yellow — searching
+STATE3_LOCK_COLOR = (0,   255,   0)   # green  — locked / engaged
+STATE3_WAIT_COLOR = (0,    80, 255)   # red    — engaged but no target
