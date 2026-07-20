@@ -13,6 +13,11 @@ NPU vs CAMERA ordering (THE FIX — unchanged):
   libcamera. Once the DSP session is up, the camera coming online afterwards
   does not tear it down.
 
+CH8 THREE-STATE MODE (via drone/command_sender.py):
+  STANDBY   (CH8 < TRACK_LOW)          : detection + tracking fully OFF
+  SEARCHING (TRACK_LOW..TRACK_HIGH)    : detection ON, find & lock target
+  ENGAGED   (CH8 > TRACK_HIGH)         : tracking + ML auto control
+
 Pipeline (per frame):
   1. SCANNING  -> run NPU detector every frame looking for a detection
                   >= SCAN_CONF. On hit -> NanoTracker.init(frame, box)
@@ -105,6 +110,7 @@ class AlgoLogger:
             "SEARCH": "YOLO SEARCHING    — looking for drone",
             "TRACK":  "NANOTRACK LOCKED  — tracking target",
             "COAST":  "NANOTRACK COASTING — target occluded",
+            "STANDBY": "STANDBY           — detection/tracking OFF",
         }
         print(f"[ALGO]  {ts}  {labels.get(algo_id, algo_id)} {extra}")
 
@@ -117,6 +123,7 @@ def _hud_label(algo_id):
         "SEARCH": "SCANNING",
         "TRACK":  "TRACK",
         "COAST":  "COASTING",
+        "STANDBY": "STANDBY",
     }.get(algo_id, algo_id)
 
 
@@ -330,11 +337,19 @@ def main(detector=None, blackbox=None):
         aim_x, aim_y = fw // 2, fh // 2
 
         # ══════════════════════════════════════════════════════════════════════
+        #  CH8 STATE — decide whether detection/tracking runs at all.
+        #    STANDBY (CH8 < TRACK_LOW): tracker OFF, no bbox, no NPU.
+        #    Otherwise: normal pipeline (SEARCHING / ENGAGED).
+        # ══════════════════════════════════════════════════════════════════════
+        tracking_on = (sender is None) or sender.is_tracking_enabled()
+
+        # ══════════════════════════════════════════════════════════════════════
         #  MANUAL OVERRIDE — Flask tap/drag re-seeds NanoTrack to a specific
         #  detection.  Always takes priority over auto-lock.
+        #  Ignored in STANDBY (tracking off).
         # ══════════════════════════════════════════════════════════════════════
         manual_sel = sel_queue.pop()
-        if manual_sel is not None:
+        if manual_sel is not None and tracking_on:
             sel_box = _selection_to_box(manual_sel, fw, fh)
             if sel_box is not None:
                 print(f"[MAIN] manual select -> box={sel_box}")
@@ -351,6 +366,7 @@ def main(detector=None, blackbox=None):
 
         # ══════════════════════════════════════════════════════════════════════
         #  STATE-DRIVEN PIPELINE
+        #    STANDBY            -> tracker.reset(): drop lock, skip detection
         #    SCANNING           -> YOLO runs full-frame every frame
         #    LOCKED / COASTING  -> NanoTrack runs every frame;
         #                          YOLO re-verifies every YOLO_VERIFY_EVERY
@@ -359,7 +375,15 @@ def main(detector=None, blackbox=None):
         #                          update(); state falls back to SCANNING,
         #                          so YOLO restarts full-frame next loop.
         # ══════════════════════════════════════════════════════════════════════
-        if tracker.state == tracker.SCANNING:
+        if not tracking_on:
+            # ── STANDBY: strictly no detection, no tracking, no bbox ─────────
+            if tracker.state != tracker.SCANNING:
+                tracker.reset()          # drop any existing lock
+            out = {"box": None, "center": (aim_x, aim_y), "state": "SCANNING"}
+            algo_log.log("STANDBY")
+            frames_since_lock = 0
+
+        elif tracker.state == tracker.SCANNING:
             box, score = yolo_detect(detector, frame, min_conf=SCAN_CONF, roi=None)
             if box is not None:
                 tracker.init(frame, box)
@@ -373,6 +397,7 @@ def main(detector=None, blackbox=None):
                         seed_area = (x2 - x1) * (y2 - y1)
                         prev_box  = None
             out = tracker.update(frame)  # no-op while SCANNING, returns empty
+
         else:
             out = tracker.update(frame)
             frames_since_lock += 1
@@ -399,16 +424,18 @@ def main(detector=None, blackbox=None):
                 algo_log.log("SEARCH", f"(target lost @ {frame_n} — YOLO restarting)")
                 frames_since_lock = 0
 
-        # ── Sync algo_log with tracker state ─────────────────────────────────
-        if tracker.state == tracker.SCANNING:
-            algo_log.log("SEARCH")
-        elif tracker.state == tracker.LOCKED:
-            algo_log.log("TRACK")
-        elif tracker.state == tracker.COASTING:
-            algo_log.log("COAST")
+        # ── Sync algo_log with tracker state (skip while STANDBY) ────────────
+        if tracking_on:
+            if tracker.state == tracker.SCANNING:
+                algo_log.log("SEARCH")
+            elif tracker.state == tracker.LOCKED:
+                algo_log.log("TRACK")
+            elif tracker.state == tracker.COASTING:
+                algo_log.log("COAST")
 
         # ── Optional ReID extras while tracking ──────────────────────────────
-        if ENABLE_REID_EXTRAS and tracker.state == tracker.LOCKED and out.get("box") is not None:
+        if (tracking_on and ENABLE_REID_EXTRAS
+                and tracker.state == tracker.LOCKED and out.get("box") is not None):
             box = out["box"]
             vel_track.update(box)
 
@@ -434,7 +461,7 @@ def main(detector=None, blackbox=None):
         delta    = (0, 0)
         box_area = 0
 
-        if box is not None and tracker.is_locked:
+        if box is not None and tracker.is_locked and tracking_on:
             cx, cy   = out["center"]
             delta    = (cx - aim_x, cy - aim_y)
             box_area = (box[2] - box[0]) * (box[3] - box[1])
@@ -450,8 +477,9 @@ def main(detector=None, blackbox=None):
         throttle = 1000
 
         if sender is not None:
-            direction = "ON" if tracker.is_locked and box is not None else "LOST"
-            sender.send_direction(direction, tracker.is_locked, dx, dy, box_area)
+            locked_now = tracker.is_locked and box is not None and tracking_on
+            direction  = "ON" if locked_now else "LOST"
+            sender.send_direction(direction, locked_now, dx, dy, box_area)
             fc_state = sender.get_fc_state()
             follow   = sender.is_follow_active()
             throttle = sender.get_throttle()
@@ -465,24 +493,26 @@ def main(detector=None, blackbox=None):
             }
 
         flog.tick(
-            fps=fps, locked=tracker.is_locked,
-            direction=("ON TARGET" if box is not None else "LOST"),
+            fps=fps, locked=(tracker.is_locked and tracking_on),
+            direction=("ON TARGET" if (box is not None and tracking_on) else "LOST"),
             dx=dx, dy=dy, tracker=out["state"], box_area=box_area,
             fc_state=fc_state, follow=follow, throttle=throttle,
         )
 
         # ── Build HUD frame ───────────────────────────────────────────────────
         display = frame.copy()
-        if box is not None:
+        if box is not None and tracking_on:
             display = draw_zoom_inset(display, box)
 
+        hud_lock = tracker.is_locked and tracking_on
         display = draw_hud(display, {
             "aim":           (aim_x, aim_y),
             "detections":    [],            # NanoTrack owns tracking internally
             "fps":           fps,
-            "lock_active":   tracker.is_locked,
-            "predicted_box": box if tracker.state == tracker.COASTING else None,
-            "matched_box":   box if tracker.state == tracker.LOCKED   else None,
+            "lock_active":   hud_lock,
+            "mode":          sender.get_mode() if sender is not None else "STANDBY",
+            "predicted_box": box if (tracking_on and tracker.state == tracker.COASTING) else None,
+            "matched_box":   box if (tracking_on and tracker.state == tracker.LOCKED)   else None,
             "delta":         delta,
             "tracker":       tracker,
             "attitude":      attitude,
@@ -503,7 +533,7 @@ def main(detector=None, blackbox=None):
         blackbox.write(display, raw=frame, overlay_data={
             "armed":  fc_state.get("armed",   False),
             "follow": follow,
-            "locked": tracker.is_locked,
+            "locked": (tracker.is_locked and tracking_on),
             "tracker": out["state"],
             "volt":   fc_state.get("voltage", 0.0),
             "ch3":    throttle,
