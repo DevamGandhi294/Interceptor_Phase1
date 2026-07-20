@@ -141,6 +141,7 @@ def draw_hud(frame, state):
       tracker        : NanoTracker (for lost_frames / reacquiring / MAX_LOST)
       attitude       : {'yaw','pitch','roll'} or None
       source_label   : str
+      mode           : str  (CH8 state name shown top-left)
     """
     fh, fw = frame.shape[:2]
     aim_x, aim_y = state['aim']
@@ -154,6 +155,7 @@ def draw_hud(frame, state):
     tracker      = state.get('tracker')
     attitude     = state.get('attitude')
     source_label = state.get('source_label', 'webcam')
+    mode_label   = state.get('mode', '')
 
     # All detections (grey)
     for det in detections:
@@ -229,8 +231,17 @@ def draw_hud(frame, state):
     # Top-left info
     cv2.putText(frame, f"FPS: {fps:.1f}", (10, 25), FONT, 0.7, C_INFO, 2)
     cv2.putText(frame, f"Drones: {len(detections)}", (10, 55), FONT, 0.7, C_INFO, 2)
+
+    # CH8 state name (STANDBY / SEARCHING / ENGAGED ...) — colour by state
+    if mode_label:
+        mc = (0, 255, 0) if "LOCK" in mode_label else \
+             (0, 80, 255) if "NO TARGET" in mode_label else \
+             (0, 220, 255) if "SEARCH" in mode_label else \
+             (180, 180, 180)
+        cv2.putText(frame, mode_label, (10, 88), FONT, 0.8, mc, 2)
+
     cv2.putText(frame, "AUTO-TRACK  |  headless  |  Ctrl-C=quit",
-                (10, 85), FONT, 0.4, C_DIM, 1)
+                (10, 112), FONT, 0.4, C_DIM, 1)
 
     # Source label bottom-right
     txt = f"SRC: {source_label}"
